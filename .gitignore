@@ -1,0 +1,25 @@
+# ---- Keil MDK 编译中间文件 ----
+*.o
+*.d
+*.crf
+*.lnp
+*.dep
+*.lst
+*.build_log.htm
+*.uvguix.*
+*.scvd
+DebugConfig/
+Objects/
+Listings/
+
+# 保留构建产物（hex/axf/map/sct）用于直接烧录与验收
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+
+# ---- 系统 / 编辑器 ----
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/

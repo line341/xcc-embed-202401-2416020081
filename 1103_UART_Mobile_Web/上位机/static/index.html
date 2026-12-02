@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>串口上报与手机网页监测</title>
+<style>
+  :root{
+    --bg:#060b13; --panel:#0e1929; --panel2:#122035; --line:#1e3550;
+    --text:#e8f4ff; --muted:#8aa6c2; --cyan:#35d6ff; --orange:#ff9a4d;
+    --green:#3ee08f; --red:#ff5d6c; --yellow:#ffd166;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#123355 0%,var(--bg) 60%);
+       color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+       min-height:100vh;padding:18px 14px 40px}
+  .wrap{max-width:720px;margin:0 auto}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+  h1{font-size:20px;margin:0;letter-spacing:.5px}
+  .sub{color:var(--muted);font-size:12px;margin-top:5px}
+  .live{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);white-space:nowrap}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);box-shadow:0 0 10px currentColor}
+  .dot.on{background:var(--green);color:var(--green)}
+  .dot.off{background:var(--red);color:var(--red)}
+  .chips{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
+  .chip{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+  .chip .k{font-size:11px;color:var(--muted);letter-spacing:1px}
+  .chip .v{font-size:15px;margin-top:5px;font-weight:600}
+  .v.ok{color:var(--green)} .v.bad{color:var(--red)} .v.warn{color:var(--yellow)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+  .card{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);
+        border-radius:18px;padding:18px 16px;position:relative;overflow:hidden}
+  .card:after{content:"";position:absolute;width:120px;height:120px;border-radius:50%;
+              right:-45px;top:-55px;background:currentColor;opacity:.07;filter:blur(8px)}
+  .card.temp{color:var(--orange)} .card.hum{color:var(--cyan)}
+  .label{font-size:13px;color:var(--muted)}
+  .num{font-size:62px;font-weight:700;line-height:1.1;margin-top:8px;font-variant-numeric:tabular-nums}
+  .unit{font-size:22px;font-weight:500;opacity:.8}
+  .card.warn .num{opacity:.45}
+  .hint{font-size:11px;color:var(--muted);margin-top:8px;min-height:15px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+  .panel h2{font-size:14px;margin:0 0 12px;font-weight:600;letter-spacing:.5px}
+  canvas{width:100%;height:180px;display:block}
+  .legend{display:flex;gap:16px;font-size:11px;color:var(--muted);margin-top:8px}
+  .legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  .info{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 14px;font-size:12px}
+  .info div span{color:var(--muted);display:block;margin-bottom:3px}
+  .info div b{font-weight:600;font-variant-numeric:tabular-nums}
+  button{width:100%;padding:15px;border:0;border-radius:14px;font-size:16px;font-weight:700;
+         color:#041018;background:linear-gradient(90deg,var(--cyan),#7ee8ff);cursor:pointer;letter-spacing:1px}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .toast{font-size:12px;margin-top:10px;color:var(--muted);min-height:18px;text-align:center}
+  .toast.ok{color:var(--green)} .toast.bad{color:var(--red)} .toast.wait{color:var(--yellow)}
+  .events{font-size:11px;color:var(--muted);line-height:1.8;max-height:120px;overflow:hidden}
+  .events div{border-bottom:1px solid rgba(255,255,255,.04);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  footer{text-align:center;color:#5c7794;font-size:11px;margin-top:18px;line-height:1.7}
+  @media(max-width:420px){.num{font-size:52px}.chips{gap:8px}.chip{padding:9px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>串口上报与手机网页监测</h1>
+      <div class="sub">USB 上传真实温湿度 · 电脑缓存 · HTTP 8765</div>
+    </div>
+    <div class="live"><span class="dot" id="dot"></span><span id="clock">--:--:--</span></div>
+  </header>
+
+  <div class="chips">
+    <div class="chip"><div class="k">串口连接</div><div class="v" id="chipConn">检测中</div></div>
+    <div class="chip"><div class="k">采集状态</div><div class="v" id="chipSensor">检测中</div></div>
+    <div class="chip"><div class="k">数据时效</div><div class="v" id="chipFresh">检测中</div></div>
+    <div class="chip"><div class="k">校时状态</div><div class="v" id="chipSync">检测中</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card temp" id="cardTemp">
+      <div class="label">温度 TEMPERATURE</div>
+      <div class="num"><span id="temp">--</span><span class="unit"> °C</span></div>
+      <div class="hint" id="tempHint"></div>
+    </div>
+    <div class="card hum" id="cardHum">
+      <div class="label">湿度 HUMIDITY</div>
+      <div class="num"><span id="hum">--</span><span class="unit"> %</span></div>
+      <div class="hint" id="humHint"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>最近样本趋势（最多 180 条）</h2>
+    <canvas id="trend"></canvas>
+    <div class="legend">
+      <span><i style="background:#ff9a4d"></i>温度 °C</span>
+      <span><i style="background:#35d6ff"></i>湿度 %</span>
+      <span id="sampleCount">样本 0</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>链路信息</h2>
+    <div class="info">
+      <div><span>最新有效样本</span><b id="recvAt">--</b></div>
+      <div><span>样本序号 / 年龄</span><b id="seqAge">--</b></div>
+      <div><span>累计 ACK</span><b id="ack">--</b></div>
+      <div><span>电脑时间</span><b id="serverTime">--</b></div>
+      <div><span>串口</span><b id="port">--</b></div>
+      <div><span>最后 TIME</span><b id="lastTime">--</b></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <button id="syncBtn">发送校时请求</button>
+    <div class="toast" id="toast">HTTP 202 只表示排队，成功与否看板卡 TIME 确认</div>
+  </div>
+
+  <div class="panel">
+    <h2>最近事件</h2>
+    <div class="events" id="events"></div>
+  </div>
+
+  <footer>
+    数值来自 DHT11 实板采集；页面每秒只读取电脑缓存，不重新采样。<br>
+    软件模拟结果不作为实板验收证据。
+  </footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let prevSync = null;
+
+function setChip(el, text, cls){
+  el.textContent = text;
+  el.className = 'v ' + (cls || '');
+}
+
+function drawTrend(history){
+  const cv = $('trend'), ctx = cv.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.floor(w*dpr) || cv.height !== Math.floor(h*dpr)){
+    cv.width = Math.floor(w*dpr); cv.height = Math.floor(h*dpr);
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
+  for (let i=1;i<4;i++){ const y=h*i/4; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
+  const pts = history.slice(-60);
+  if (pts.length < 2){
+    ctx.fillStyle = '#7e9ab5'; ctx.font = '12px sans-serif';
+    ctx.fillText('等待更多有效样本…', 12, h/2);
+    return;
+  }
+  function line(key, color, lo, hi){
+    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 2;
+    pts.forEach((p,i)=>{
+      const x = 6 + (w-12) * i/(pts.length-1);
+      let v = Number(p[key]); if (!isFinite(v)) v = lo;
+      v = Math.max(lo, Math.min(hi, v));
+      const y = h-8 - (h-16)*(v-lo)/(hi-lo);
+      i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+    });
+    ctx.stroke();
+  }
+  line('temp','#ff9a4d',-10,50);
+  line('hum','#35d6ff',0,100);
+}
+
+function render(d){
+  $('clock').textContent = d.server_time.slice(11) || '--:--:--';
+  $('dot').className = 'dot ' + (d.connected ? 'on' : 'off');
+  setChip($('chipConn'), d.connected ? '串口在线' : '设备离线', d.connected ? 'ok' : 'bad');
+  setChip($('chipSensor'),
+    !d.connected ? '连接断开' :
+    d.sensor_status === 'ok' ? '采集正常' :
+    d.sensor_status === 'error' ? '采集失败' : '等待数据',
+    !d.connected || d.sensor_status === 'error' ? 'bad' :
+    d.sensor_status === 'ok' ? 'ok' : 'warn');
+  setChip($('chipFresh'),
+    !d.latest ? '无数据' : d.stale ? '数据已过期' : '数据新鲜',
+    !d.latest ? 'warn' : d.stale ? 'bad' : 'ok');
+
+  const syncText = {idle:'未校时', running:'校时中…', ok:'校时成功', fail:'校时失败'};
+  setChip($('chipSync'), syncText[d.sync.status] || d.sync.status,
+    d.sync.status === 'ok' ? 'ok' : d.sync.status === 'fail' ? 'bad' : 'warn');
+
+  const show = d.latest && !d.stale;
+  $('temp').textContent = show ? Number(d.latest.temp).toFixed(1) : '--';
+  $('hum').textContent  = show ? Number(d.latest.hum).toFixed(1) : '--';
+  $('cardTemp').className = 'card temp' + (show ? '' : ' warn');
+  $('cardHum').className  = 'card hum' + (show ? '' : ' warn');
+  $('tempHint').textContent = !d.latest ? '尚未收到有效样本'
+    : d.sensor_status === 'error' ? '采集失败，保留上次有效读数'
+    : d.stale ? '超过 7 秒无有效样本' : '';
+  $('humHint').textContent = $('tempHint').textContent;
+
+  $('recvAt').textContent = d.latest ? d.latest.received_at : '--';
+  $('seqAge').textContent = d.latest ? ('#' + d.latest.seq + ' / ' + d.age + 's') : '--';
+  $('ack').textContent = d.ack_count;
+  $('serverTime').textContent = d.server_time;
+  $('port').textContent = d.port;
+  $('lastTime').textContent = d.last_time_line || '--';
+  $('sampleCount').textContent = '样本 ' + d.history.length;
+  $('events').innerHTML = d.events.slice(0,6).map(e =>
+    '<div>'+e.ts+' · '+e.text.replace(/</g,'&lt;')+'</div>').join('');
+
+  drawTrend(d.history);
+
+  const btn = $('syncBtn');
+  btn.disabled = d.sync.status === 'running';
+  btn.textContent = d.sync.status === 'running' ? '校时事务进行中…' : '发送校时请求';
+  if (prevSync === 'running' && (d.sync.status === 'ok' || d.sync.status === 'fail')){
+    const t = $('toast');
+    t.className = 'toast ' + (d.sync.status === 'ok' ? 'ok' : 'bad');
+    t.textContent = d.sync.detail;
+  } else if (d.sync.status !== 'running' && prevSync === null){
+    $('toast').className = 'toast';
+    $('toast').textContent = 'HTTP 202 只表示排队，成功与否看板卡 TIME 确认';
+  }
+  prevSync = d.sync.status;
+}
+
+async function refresh(){
+  try{
+    const r = await fetch('/api/data', {cache:'no-store'});
+    render(await r.json());
+  }catch(e){
+    setChip($('chipConn'),'服务不可达','bad');
+  }
+}
+
+$('syncBtn').addEventListener('click', async () => {
+  const t = $('toast');
+  t.className = 'toast wait';
+  t.textContent = '正在提交校时请求…';
+  try{
+    const r = await fetch('/api/sync', {method:'POST'});
+    const j = await r.json();
+    t.textContent = 'HTTP ' + r.status + '：' + j.detail;
+  }catch(e){
+    t.className = 'toast bad';
+    t.textContent = '提交失败：' + e.message;
+  }
+});
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
